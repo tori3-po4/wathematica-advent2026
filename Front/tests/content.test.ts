@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ZodError } from "zod";
@@ -29,18 +29,16 @@ async function fixture(value: ReturnType<typeof article>, body = "%PDF-1.4\nfixt
 test("loads the Bot schema for PDF and external articles with plain-text abstracts", async () => {
   const abstract = "**概要**です。\n<script>alert(1)</script>\n![画像](https://example.com/image.png)";
   const pdf = await fixture({ ...article(), abstract });
-  const pdfArticle = (await loadArticles(pdf.root, 2026)).articles[0];
+  const { articles: [pdfArticle], pdfFiles } = await loadArticles(pdf.root, 2026);
   assert.equal(pdfArticle.abstract, abstract);
   assert.equal(pdfArticle.type, "pdf");
   assert.equal(pdfArticle.icon, `data:image/png;base64,${png.toString("base64")}`);
-  assert.ok(pdfArticle.body);
-  assert.equal(Buffer.from(pdfArticle.body, "base64").toString(), "%PDF-1.4\nfixture");
+  assert.deepEqual(pdfFiles, [{ id: "a", path: await realpath(path.join(pdf.dir, "article.pdf")) }]);
   assert.equal(pdfArticle.url, null);
   const external = await fixture(article("url", { type: "external", url: "https://example.com/article" }));
   const externalArticle = (await loadArticles(external.root, 2026)).articles[0];
   assert.equal(externalArticle.type, "external");
   assert.equal(externalArticle.url, "https://example.com/article");
-  assert.equal(externalArticle.body, null);
 });
 
 test("invalid metadata, URLs, icon dimensions and missing files fail the build", async () => {

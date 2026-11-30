@@ -1,6 +1,6 @@
 /**
  * loadArticles がBotのメタデータ・添付ファイルを検証し、React用に変換した記事。
- * 元のarticle.jsonとは異なり、表示に必要なデータを同梱し、実行時のファイル取得を不要にする。
+ * 元のarticle.jsonとは異なり、表示に必要なデータを同梱し、一覧表示に使う。
  */
 export interface Article {
   id: string;
@@ -13,8 +13,6 @@ export interface Article {
   /** 改行を保持してテキストとして表示する概要。 */
   abstract: string;
   type: "pdf" | "external";
-  /** PDFならBase64文字列、外部記事ならnull。 */
-  body: string | null;
   /** 外部記事のみ検証済みのHTTPS URLを持ち、それ以外はnull。 */
   url: string | null;
 }

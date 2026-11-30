@@ -13,8 +13,8 @@ function requireValue(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-/** 記事ディレクトリ内の通常ファイルだけを、指定したサイズ上限内で読み込む。 */
-async function readAsset(frontRoot: string, id: string, relativePath: string, limit: number) {
+/** 記事ディレクトリ内の通常ファイルだけを、指定したサイズ上限内で検証する。 */
+async function validatedAssetPath(frontRoot: string, id: string, relativePath: string, limit: number) {
   const prefix = `content/${id}/`;
   // 他の記事・親ディレクトリへの参照や、OSによって解釈が変わる区切り文字を拒否する。
   requireValue(
@@ -30,40 +30,27 @@ async function readAsset(frontRoot: string, id: string, relativePath: string, li
   requireValue(await realpath(absolute) === absolute, `Symlinks are not allowed: ${relativePath}`);
   const stat = await lstat(absolute);
   requireValue(stat.isFile() && stat.size > 0 && stat.size <= limit, `Invalid file or size: ${relativePath}`);
-  return readFile(absolute);
+  return absolute;
 }
 
 /** JSONのサイズ・文字コードと、メタデータのスキーマを検証する。 */
 async function readArticleMetadata(frontRoot: string, id: string) {
-  const data = await readAsset(frontRoot, id, `content/${id}/article.json`, 64 * 1024);
+  const data = await readFile(await validatedAssetPath(frontRoot, id, `content/${id}/article.json`, 64 * 1024));
   return validateArticle(JSON.parse(decoder.decode(data)), id);
 }
 
 /** PNGの画素数を確認し、埋め込み用のdata URLを返す。 */
 async function loadIconDataUrl(frontRoot: string, id: string, relativePath: string) {
-  const icon = await readAsset(frontRoot, id, relativePath, 2 * 1024 * 1024);
+  const icon = await readFile(await validatedAssetPath(frontRoot, id, relativePath, 2 * 1024 * 1024));
   const width = icon.readUInt32BE(16);
   const height = icon.readUInt32BE(20);
   requireValue(width > 0 && height > 0 && width * height <= 16000000, "Icon exceeds 16 million pixels");
   return `data:image/png;base64,${icon.toString("base64")}`;
 }
 
-/** PDFを読み込み、埋め込み用のBase64を返す。 */
-async function loadPdfBase64(frontRoot: string, id: string, relativePath: string) {
-  const file = await readAsset(frontRoot, id, relativePath, 20 * 1024 * 1024);
-  return file.toString("base64");
-}
-
-/**
- * 元のパスを埋め込みデータへ置き換え、閲覧中の記事取得APIを不要にする。
- * 未公開記事も同梱されるため、ブラウザ側の日付制御は秘密保持には使えない。
- */
 async function createDisplayArticle(frontRoot: string, metadata: ArticleMetadata): Promise<Article> {
   const { id, date, title, author, icon, abstract, content } = metadata;
   const iconDataUrl = await loadIconDataUrl(frontRoot, id, icon);
-  const body = content.type === "pdf"
-    ? await loadPdfBase64(frontRoot, id, content.path)
-    : null;
 
   return {
     id,
@@ -74,7 +61,6 @@ async function createDisplayArticle(frontRoot: string, metadata: ArticleMetadata
     abstract,
     type: content.type,
     url: content.type === "external" ? safeHttps(content.url) : null,
-    body,
   };
 }
 
@@ -84,10 +70,11 @@ async function createDisplayArticle(frontRoot: string, metadata: ArticleMetadata
  */
 export async function loadArticles(frontRoot: string, year: number) {
   requireValue(Number.isInteger(year) && year >= 1000 && year <= 9999, "year must be a four-digit year");
-  // 読み込み元自体を実パスにそろえ、readAssetでリンクの有無を比較できるようにする。
+  // 読み込み元自体を実パスにそろえ、validatedAssetPathでリンクの有無を比較できるようにする。
   const root = await realpath(frontRoot);
   const entries = await readdir(path.join(root, "content"), { withFileTypes: true });
   const articles: Article[] = [];
+  const pdfFiles: { id: string; path: string }[] = [];
   const warnings: string[] = [];
   // ファイルシステムの列挙順に依存せず、検証と警告の順番を安定させる。
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -103,6 +90,10 @@ export async function loadArticles(frontRoot: string, year: number) {
         warnings.push(`${entry.name}: ${metadata.date} is outside December 1–25, ${year}; omitted.`);
         continue;
       }
+      if (metadata.content.type === "pdf") {
+        const pdfPath = await validatedAssetPath(root, metadata.id, metadata.content.path, 20 * 1024 * 1024);
+        pdfFiles.push({ id: metadata.id, path: pdfPath });
+      }
       articles.push(await createDisplayArticle(root, metadata));
     } catch (error) {
       // ホスティングのビルドログから、修正すべき記事フォルダを特定できるようにする。
@@ -112,5 +103,5 @@ export async function loadArticles(frontRoot: string, year: number) {
   }
   // 同日投稿はID順に固定し、一覧とカレンダーの代表アイコンの順序を安定させる。
   articles.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  return { articles, warnings };
+  return { articles, pdfFiles, warnings };
 }

@@ -22,9 +22,8 @@ export default function ArticleCard({ article, hidden, today }: { article: Artic
       <p className="whitespace-pre-wrap">{article.abstract}</p>
       {/* 概要は常に表示し、本文へのリンクだけを日本時間の公開日までロックする。 */}
       {!contentPublished && <p className="mt-4 text-[#555]">本文は{article.date} 0:00（日本時間）に公開します。</p>}
-      {/* PDFも埋め込みデータから保存し、ダウンロード用のサーバーを必要としない。 */}
       {contentPublished && article.type === "pdf" && (
-        <a className="read-link mt-4 inline-block" href={`data:application/pdf;base64,${article.body}`} download={`${article.id}.pdf`}>PDFをダウンロード</a>
+        <a className="read-link mt-4 inline-block" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/pdf/${article.id}.pdf`} target="_blank" rel="noopener noreferrer">PDFを開く（別タブ）</a>
       )}
       {/* 外部サイトへは読者のクリックで移動し、元ページを保ったまま別タブで開く。 */}
       {contentPublished && article.type === "external" && (

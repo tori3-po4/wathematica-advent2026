@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-12-02T03:00:00Z"));
 });
 
-test("React hydrates, filters articles, renders plain text and uses embedded images and PDFs", async ({ page }) => {
+test("React hydrates, filters articles, renders plain text and uses embedded images and static PDFs", async ({ page }) => {
   const errors: string[] = [];
   const remoteRequests: string[] = [];
   // ハイドレーションエラーや意図しない外部リクエストも操作と同時に検出する。
@@ -17,7 +17,7 @@ test("React hydrates, filters articles, renders plain text and uses embedded ima
   const response = await page.goto("/");
   const html = await response!.text();
   expect(html).toContain("data:image/png;base64,");
-  expect(html).toContain(Buffer.from("%PDF-1.4\nfixture").toString("base64"));
+  expect(html).not.toContain(Buffer.from("%PDF-1.4\nfixture").toString("base64"));
   await expect(page.locator("#result-count")).toHaveText("4件の記事");
   await expect(page.locator(".day-tag")).toHaveCount(25);
   await expect(page.locator('[data-day="2"]')).toHaveAttribute("aria-current", "date");
@@ -48,13 +48,14 @@ test("React hydrates, filters articles, renders plain text and uses embedded ima
   const icon = page.locator("#article-math .author img");
   await expect(icon).toHaveAttribute("src", /^data:image\/png;base64,/);
   await expect.poll(() => icon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-  const downloadPromise = page.waitForEvent("download");
-  const pdfLink = page.locator("#article-pdf a.read-link");
-  await expect(pdfLink).toHaveAttribute("href", /^data:application\/pdf;base64,/);
-  await pdfLink.click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("pdf.pdf");
-  expect(await download.failure()).toBeNull();
+  const pdfLink = page.getByRole("link", { name: "PDFを開く（別タブ）" }).and(page.locator("#article-pdf a"));
+  await expect(pdfLink).toHaveAttribute("href", "/pdf/pdf.pdf");
+  await expect(pdfLink).toHaveAttribute("target", "_blank");
+  expect(await pdfLink.getAttribute("download")).toBeNull();
+  const pdf = await page.request.get("/pdf/pdf.pdf");
+  expect(pdf.ok()).toBe(true);
+  expect(pdf.headers()["content-type"]).toContain("application/pdf");
+  expect(await pdf.text()).toBe("%PDF-1.4\nfixture");
   await expect(page.locator("#article-external a.read-link")).toHaveAttribute("href", "https://example.com/article");
   await expect(page.locator("#article-external a.read-link")).toHaveAttribute("target", "_blank");
   await expect(page.locator("#article-external a.read-link")).toHaveAttribute("rel", "noopener noreferrer");
@@ -65,7 +66,7 @@ test("React hydrates, filters articles, renders plain text and uses embedded ima
 
 test("article and day deep links work with browser history and unpublished dates", async ({ page }) => {
   await page.goto("/#article-math");
-  await expect(page.locator("#article-math a.read-link")).toHaveAttribute("download", "math.pdf");
+  await expect(page.locator("#article-math a.read-link")).toHaveAttribute("href", "/pdf/math.pdf");
   await expect(page.locator("#article-math")).toBeFocused();
   await page.locator('[data-day="2"]').click();
   await expect(page.locator("#result-count")).toHaveText("1件の記事");
@@ -126,7 +127,7 @@ test("JST midnight unlocks only content without reloading or losing date, search
   const search = page.getByLabel("タイトル・著者名で検索");
   await search.fill("Alice");
   await page.clock.setFixedTime(new Date("2026-11-30T15:00:00Z"));
-  await expect(page.locator("#article-math a.read-link")).toHaveAttribute("download", "math.pdf");
+  await expect(page.locator("#article-math a.read-link")).toHaveAttribute("href", "/pdf/math.pdf");
   await expect(page.locator("#article-math")).not.toContainText("本文は");
   await expect(page.locator('[data-day="1"]')).toHaveAttribute("aria-pressed", "true");
   await expect(search).toHaveValue("Alice");
